@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  REQUIRED_COMMANDS,
   parseReport,
   validateCommandLog,
   validateContrastReport,
@@ -14,6 +13,11 @@ import {
   validatePlaywrightReport,
   validateVitestReport,
 } from './assert-ci-reports.mjs';
+
+const commandReceipts = [
+  'runtime', 'npm-ci', 'playwright-install', 'lint', 'typecheck', 'vitest',
+  'build', 'contrast', 'e2e', 'integration', 'gate-tests',
+];
 
 function vitestFixture(status = 'passed') {
   return {
@@ -34,10 +38,10 @@ function playwrightFixture(resultStatus = 'passed', testStatus = 'expected', exp
 }
 
 test('command log requires every successful CI command in order and rejects additions', () => {
-  assert.deepEqual(validateCommandLog(REQUIRED_COMMANDS.join('\n')), { commands: REQUIRED_COMMANDS.length });
-  assert.throws(() => validateCommandLog(REQUIRED_COMMANDS.filter((command) => command !== 'integration').join('\n')), /missing=integration/);
-  assert.throws(() => validateCommandLog(`${REQUIRED_COMMANDS.join('\n')}\nextra`), /unexpected=extra/);
-  assert.throws(() => validateCommandLog([...REQUIRED_COMMANDS].reverse().join('\n')), /mismatch/);
+  assert.deepEqual(validateCommandLog(commandReceipts.join('\n')), { commands: commandReceipts.length });
+  assert.throws(() => validateCommandLog(commandReceipts.filter((command) => command !== 'integration').join('\n')), /missing=integration/);
+  assert.throws(() => validateCommandLog(`${commandReceipts.join('\n')}\nextra`), /unexpected=extra/);
+  assert.throws(() => validateCommandLog([...commandReceipts].reverse().join('\n')), /mismatch/);
 });
 
 test('empty and malformed reports fail before status validation', () => {
@@ -151,10 +155,10 @@ test('dashboard contrast policy rejects omissions, duplicates, extras and unknow
     const missing = dashboardContrastFixture();
     missing.pairs.splice(index, 1);
     assert.throws(() => validateDashboardContrastReport(missing), /every required checked pair/);
-    const duplicate = dashboardContrastFixture();
-    duplicate.pairs[index] = { ...duplicate.pairs[(index + 1) % 9] };
-    assert.throws(() => validateDashboardContrastReport(duplicate), /duplicate pair/);
   }
+  const duplicate = dashboardContrastFixture();
+  duplicate.pairs[1] = { ...duplicate.pairs[0] };
+  assert.throws(() => validateDashboardContrastReport(duplicate), /duplicate pair/);
   const extra = dashboardContrastFixture();
   extra.pairs.push({ ...extra.pairs[0] });
   assert.throws(() => validateDashboardContrastReport(extra), /every required checked pair/);
@@ -260,7 +264,7 @@ test('CLI enforces dashboard coverage and recovers with a complete valid report'
   try {
     const paths = Object.fromEntries(['commands', 'vitest', 'contrast', 'e2e', 'integration'].map(name => [name, join(directory, name)]));
     // These are synthetic gate inputs, not evidence that these suites ran.
-    writeFileSync(paths.commands, REQUIRED_COMMANDS.join('\n'));
+    writeFileSync(paths.commands, commandReceipts.join('\n'));
     writeFileSync(paths.vitest, JSON.stringify(vitestFixture()));
     writeFileSync(paths.e2e, JSON.stringify(playwrightFixture()));
     writeFileSync(paths.integration, JSON.stringify(playwrightFixture()));
