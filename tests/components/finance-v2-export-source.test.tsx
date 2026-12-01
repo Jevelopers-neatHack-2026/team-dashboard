@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FINANCE_V2_EXPORT_KIND, PreparedExportPanel, checkPreparedExportIntegrity, usePreparedExport, type FinanceV2ExportHostAccess, type FinanceV2PreparedExportOptions,
@@ -94,8 +94,8 @@ describe('EXP-R1: delivered bytes must match their declared SHA-256 (real Web Cr
     const hostile = tamperUnderDeclaredHash(source, name, (content) => content.replace(from, to));
     const hook = hookFor(host, ok(hostile));
     if (format === 'csv') act(() => hook.result.current.setFormat('csv'));
-    act(() => hook.result.current.prepare()); await settle();
-    expect(hook.result.current.state).toMatchObject({ phase: 'refused', code: 'CONTENT_MISMATCH' });
+    act(() => hook.result.current.prepare());
+    await waitFor(() => expect(hook.result.current.state).toMatchObject({ phase: 'refused', code: 'CONTENT_MISMATCH' }));
     let file: string | null = 'x';
     act(() => { file = hook.result.current.download(); });
     expect(file).toBeNull();
@@ -104,8 +104,8 @@ describe('EXP-R1: delivered bytes must match their declared SHA-256 (real Web Cr
   it('control: the same hook prepares and downloads the genuine receipt (so the refusal above is the bytes, not the setup)', async () => {
     const host = hostAccess();
     const hook = hookFor(host, ok(receiptZero().receipt));
-    act(() => hook.result.current.prepare()); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
+    act(() => hook.result.current.prepare());
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
     let file: string | null = null;
     act(() => { file = hook.result.current.download(); });
     expect(file).toBe('summary.json');
@@ -198,8 +198,8 @@ describe('EXP-R2: the public hook binds the WHOLE accepted source page, not only
     const host = hostAccess();
     const first = optionsFor(host, answering(ok(receiptZero().receipt)));
     const hook = renderHook(({ o }) => usePreparedExport(o), { initialProps: { o: first } });
-    act(() => hook.result.current.prepare()); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
+    act(() => hook.result.current.prepare());
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
     const page = structuredClone(first.page) as any; edit(page);
     hook.rerender({ o: { ...first, page } }); await settle();
     expect(hook.result.current.state.phase).toBe('idle');
@@ -218,8 +218,8 @@ describe('EXP-R2: the public hook binds the WHOLE accepted source page, not only
     reordered.summary = Object.fromEntries(Object.entries(reordered.summary).reverse());
     hook.rerender({ o: { ...first, page: reordered } });
     expect(hook.result.current.state.phase).toBe('preparing');
-    pending[0]!.resolve(ok(receiptZero().receipt)); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
+    pending[0]!.resolve(ok(receiptZero().receipt));
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
     let file: string | null = null;
     act(() => { file = hook.result.current.download(); });
     expect(file).toBe('summary.json');
@@ -255,8 +255,8 @@ describe('EXP-R2: the public hook binds the WHOLE accepted source page, not only
     const host = hostAccess();
     const options = optionsFor(host, answering(ok(receiptZero().receipt)));
     const hook = renderHook(() => usePreparedExport(options));
-    act(() => hook.result.current.prepare()); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
+    act(() => hook.result.current.prepare());
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
     (options.page as any).asOf = '2026-10-13T22:00:00.000Z';
     let file: string | null = 'x';
     act(() => { file = hook.result.current.download(); });
@@ -270,8 +270,8 @@ describe('EXP-R2: the public hook binds the WHOLE accepted source page, not only
     const host = hostAccess();
     const first = optionsFor(host, answering(ok(receiptZero().receipt)));
     const view = render(<PreparedExportPanel {...first} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Prepare manual export' })); await settle();
-    expect(screen.getByRole('button', { name: 'Download summary.json' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare manual export' }));
+    expect(await screen.findByRole('button', { name: 'Download summary.json' })).toBeInTheDocument();
     const page = structuredClone(first.page) as any; page.summary.currencies[0].metrics.expense.knownSubtotal = '9';
     view.rerender(<PreparedExportPanel {...first} page={page} />); await settle();
     expect(screen.queryByRole('button', { name: /^Download / })).toBeNull();
@@ -288,8 +288,8 @@ describe('EXP-R3: an obsolete run never clears or replaces a newer run\'s prepar
     const hook = renderHook(({ o }) => usePreparedExport(o), { initialProps: { o: first } });
     act(() => hook.result.current.prepare()); await settle();
     hook.rerender({ o: optionsFor(host, answering(ok(receiptZero().receipt))) }); await settle();
-    act(() => hook.result.current.prepare()); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
+    act(() => hook.result.current.prepare());
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
     if (how === 'resolve') old.pending[0]!.resolve(ok(receiptZero().receipt)); else old.pending[0]!.reject(Object.assign(new Error('obsolete failure'), { status: 500 }));
     await settle();
     expect(hook.result.current.state.phase).toBe('prepared');
@@ -306,8 +306,8 @@ describe('EXP-R3: an obsolete run never clears or replaces a newer run\'s prepar
     fireEvent.click(screen.getByRole('button', { name: 'Prepare manual export' })); await settle();
     const next = optionsFor(host, answering(ok(receiptZero().receipt)));
     view.rerender(<PreparedExportPanel {...next} />); await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Prepare manual export' })); await settle();
-    expect(screen.getByRole('button', { name: 'Download summary.json' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare manual export' }));
+    expect(await screen.findByRole('button', { name: 'Download summary.json' })).toBeInTheDocument();
     await act(async () => { if (how === 'resolve') old.pending[0]!.resolve(ok(receiptZero().receipt)); else old.pending[0]!.reject(new Error('obsolete failure')); await Promise.resolve(); });
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Download summary.json' }));
@@ -320,9 +320,9 @@ describe('EXP-R3: an obsolete run never clears or replaces a newer run\'s prepar
     const hook = renderHook(({ o }) => usePreparedExport(o), { initialProps: { o: optionsFor(host, old.port) } });
     act(() => hook.result.current.prepare()); await settle();
     hook.rerender({ o: optionsFor(host, answering(ok(receiptZero().receipt))) }); await settle();
-    act(() => hook.result.current.prepare()); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
-    old.pending[0]!.resolve(ok(receiptZero().receipt)); await flush(); await settle();
-    expect(hook.result.current.state.phase).toBe('prepared');
+    act(() => hook.result.current.prepare());
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
+    old.pending[0]!.resolve(ok(receiptZero().receipt)); await flush();
+    await waitFor(() => expect(hook.result.current.state.phase).toBe('prepared'));
   });
 });
